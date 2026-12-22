@@ -36,6 +36,7 @@ const MainHeader = ({ headline, subtitle, tabs, filters, rightSlot, children, us
         key={tab.id}
         type="button"
         className={className}
+        aria-pressed={tab.active}
         onClick={() => tab.onSelect?.(tab.id)}
       >
         {tab.label}
