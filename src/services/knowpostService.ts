@@ -60,9 +60,12 @@ export const knowpostService = {
   ,
 
   // 获取首页 Feed 列表（公开内容）
-  feed: (page = 1, size = 20) =>
-    apiFetch<FeedResponse>(`${KNOWPOST_PREFIX}/feed?page=${page}&size=${size}`)
-  ,
+  feed: (page = 1, size = 20, signal?: AbortSignal) =>
+    apiFetch<FeedResponse>(`${KNOWPOST_PREFIX}/feed?page=${page}&size=${size}`, { signal }),
+
+  // 关注 Feed 仅对当前登录用户可见
+  followingFeed: (page: number, size: number, accessToken: string, signal?: AbortSignal) =>
+    apiFetch<FeedResponse>(`${KNOWPOST_PREFIX}/feed/following?page=${page}&size=${size}`, { accessToken, signal }),
 
   // 获取我的知文（需鉴权）
   mine: (page = 1, size = 20, accessToken: string) =>

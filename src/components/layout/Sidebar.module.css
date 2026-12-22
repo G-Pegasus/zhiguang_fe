@@ -113,3 +113,30 @@
     display: none;
   }
 }
+
+@media (max-width: 700px) {
+  .sidebar {
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .logo {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 14px;
+  }
+
+  .nav {
+    gap: 4px;
+  }
+
+  .link {
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 0;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}

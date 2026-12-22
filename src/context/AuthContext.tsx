@@ -30,7 +30,7 @@ type AuthContextValue = {
   login: (payload: LoginRequest) => Promise<void>;
   register: (payload: RegisterRequest) => Promise<AuthenticatedUser>;
   logout: () => Promise<void>;
-  refresh: () => Promise<void>;
+  refresh: (force?: boolean) => Promise<boolean>;
   reloadUser: () => Promise<void>;
 };
 
@@ -114,14 +114,17 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [tokens, setTokens] = useState<AuthTokens | null>(() => readStoredTokens());
   const [user, setUser] = useState<AuthenticatedUser | null>(() => readStoredUser());
   const [isLoading, setIsLoading] = useState<boolean>(!!tokens);
+  const refreshing = useRef<{ session: AuthTokens; task: Promise<boolean> } | null>(null);
   const fetchingRef = useRef<Promise<void> | null>(null);
 
   const fetchUser = useCallback(async (accessToken: string) => {
     try {
       const profile = await authService.fetchCurrentUser(accessToken);
+      if (readStoredTokens()?.accessToken !== accessToken) return;
       setUser(profile);
       persistUser(profile);
     } catch (error) {
+      if (readStoredTokens()?.accessToken !== accessToken) return;
       console.error("获取用户信息失败", error);
       setUser(null);
       setTokens(null);
@@ -175,35 +178,41 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   }, [fetchUser]);
 
   const logout = useCallback(async () => {
-    if (tokens) {
-      try {
-        await authService.logout({ refreshToken: tokens.refreshToken }, tokens.accessToken);
-      } catch (error) {
-        console.warn("注销请求失败，继续清除本地状态", error);
-      }
-    }
+    // 先清除本地会话，迟到的刷新响应不能恢复已退出的账号。
     setTokens(null);
     setUser(null);
     persistTokens(null);
     persistUser(null);
+    if (tokens) {
+      try {
+        await authService.logout({ refreshToken: tokens.refreshToken }, tokens.accessToken);
+      } catch (error) {
+        console.warn("注销请求失败，已清除本地状态", error);
+      }
+    }
   }, [tokens]);
 
-  const refresh = useCallback(async () => {
-    if (!tokens) return;
-    try {
-      if (Date.now() < tokens.expiresAt - 5_000) {
-        return;
-      }
-      const result = await authService.refresh(tokens.refreshToken);
+  const refresh = useCallback(async (force = false) => {
+    if (!tokens || (!force && Date.now() < tokens.expiresAt - 5_000)) return false;
+    // 定时续期与请求遇到 401 时共用同一次刷新，避免重复使用刷新令牌。
+    if (refreshing.current?.session === tokens) return refreshing.current.task;
+    const task = authService.refresh(tokens.refreshToken).then(result => {
+      if (readStoredTokens()?.refreshToken !== tokens.refreshToken) return false;
       const nextTokens = toTokens(result);
-      setTokens(nextTokens);
       persistTokens(nextTokens);
-      await fetchUser(nextTokens.accessToken);
-    } catch (error) {
+      setTokens(nextTokens);
+      return true;
+    }).catch(async error => {
+      if (readStoredTokens()?.refreshToken !== tokens.refreshToken) return false;
       console.error("刷新登录状态失败", error);
       await logout();
-    }
-  }, [tokens, fetchUser, logout]);
+      return false;
+    }).finally(() => {
+      if (refreshing.current?.session === tokens) refreshing.current = null;
+    });
+    refreshing.current = { session: tokens, task };
+    return task;
+  }, [tokens, logout]);
 
   const reloadUser = useCallback(async () => {
     if (!tokens) return;
